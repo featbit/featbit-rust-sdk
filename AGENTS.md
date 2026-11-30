@@ -206,15 +206,6 @@ Support the .NET operators exactly by wire name:
 - collection: `IsOneOf`, `NotOneOf`;
 - boolean text: `IsTrue`, `IsFalse`.
 
-Semantic-version operators follow Evaluation Server PR #1129, revision
-`c1a4e92b4414aa765775e5a60e42bad2161298cf`:
-`SemVerIsOneOf`, `SemVerNotOneOf`, `SemVerLessThan`, `SemVerLessEqualThan`,
-`SemVerBiggerThan`, and `SemVerBiggerEqualThan`. This extends the pinned .NET SDK baseline.
-Use SemVer 2.0 precedence, ignoring build metadata; missing minor/patch components default to
-zero, including versions with suffixes. Numeric components have no fixed-width integer limit.
-Invalid/missing versions and empty or malformed lists never match, even for `SemVerNotOneOf`.
-Validate every list entry before matching. Flag and segment conditions share these semantics.
-
 Unknown or malformed operators are non-matches. Invalid numbers, NaN, invalid regexes, and invalid JSON lists do not escape the evaluator.
 
 Rollout compatibility is protocol-critical:

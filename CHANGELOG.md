@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Support six semantic-version operators in flag and segment rules, matching Evaluation Server
-  PR #1129. Missing minor/patch numbers default to zero; pre-release precedence is respected
-  and build metadata is ignored. Invalid versions and malformed or empty lists never match,
-  including negative membership.
-
 ## 0.2.1 ¡ª 2026-11-04
 
 - Remove `sendToExperiment` from FeatBit evaluation-event payloads and remove experiment sampling.

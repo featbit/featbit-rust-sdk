@@ -346,21 +346,6 @@ depending on an external standard. Most applications should use the typed variat
 The separate [OpenFeature provider](https://github.com/featbit/openfeature-provider-rust-server)
 uses this boundary and does not maintain a second evaluation engine.
 
-### Semantic version targeting
-
-Flag and segment rules support `SemVerIsOneOf`, `SemVerNotOneOf`, `SemVerLessThan`,
-`SemVerLessEqualThan`, `SemVerBiggerThan`, and `SemVerBiggerEqualThan`, matching
-[Evaluation Server semantics](https://github.com/featbit/featbit/pull/1129).
-Supply the version as a custom string attribute, for example
-`FbUser::builder("user-123").custom("appVersion", "4.2.0").build()`.
-
-Comparisons follow SemVer 2.0 precedence: `4.2.0-beta.1 < 4.2.0`, while build metadata
-is ignored. Abbreviated versions are accepted (`4` equals `4.0.0`, and `4.2` equals
-`4.2.0`), including suffixes such as `4-beta.1`. Membership rules use a JSON array of
-version strings; comparison rules use one version string. Missing or invalid user
-versions, invalid rule versions, and empty or malformed lists never match, including
-`SemVerNotOneOf`. Prefixes such as `v`, whitespace, and numeric leading zeroes are invalid.
-
 ## OpenTelemetry Evaluation Events
 
 The optional [`featbit-server-sdk-opentelemetry`](integrations/opentelemetry/README.md) crate emits
