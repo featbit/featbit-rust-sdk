@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use regex::Regex;
 
+use crate::evaluation::semantic_version::SemanticVersion;
 use crate::model::{Condition, FeatureFlag, Segment, Variation};
 
 pub(crate) const IS_IN_SEGMENT: &str = "User is in segment";
@@ -138,13 +139,17 @@ impl RuleConditions for crate::model::MatchRule {
 pub(crate) enum PreparedCondition {
     None,
     Numeric(Option<f64>),
+    SemanticVersion(Option<SemanticVersion>),
+    SemanticVersions(Option<Vec<SemanticVersion>>),
     Regex(Option<Regex>),
     StringSet(Option<Arc<HashSet<String>>>),
     SegmentIds(PreparedSegmentIds),
 }
 
 impl PreparedCondition {
-    fn new(condition: &Condition) -> Self {
+    pub(crate) fn new(condition: &Condition) -> Self {
+        // Match evaluation dispatch: property identifies segment membership regardless
+        // of op, so segment IDs must not be prepared as an ordinary string set.
         if matches!(
             condition.property.as_str(),
             IS_IN_SEGMENT | IS_NOT_IN_SEGMENT
@@ -158,6 +163,15 @@ impl PreparedCondition {
         }
 
         match condition.op.as_str() {
+            "SemVerIsOneOf" | "SemVerNotOneOf" => {
+                Self::SemanticVersions(SemanticVersion::parse_list(&condition.value))
+            }
+            "SemVerLessThan"
+            | "SemVerLessEqualThan"
+            | "SemVerBiggerThan"
+            | "SemVerBiggerEqualThan" => {
+                Self::SemanticVersion(SemanticVersion::parse(&condition.value))
+            }
             "LessThan" | "LessEqualThan" | "BiggerThan" | "BiggerEqualThan" => Self::Numeric(
                 condition
                     .value

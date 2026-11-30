@@ -20,6 +20,8 @@ pub(super) fn rule_matches_prepared(
     prepared: Option<&PreparedRule>,
     user: &FbUser,
 ) -> bool {
+    // Segment membership is identified by property, even when the server supplies
+    // IsOneOf/NotOneOf as the operator. Check it before ordinary operator dispatch.
     rule.conditions
         .iter()
         .enumerate()
