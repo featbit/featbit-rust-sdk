@@ -10,6 +10,111 @@ use crate::prepared::IS_IN_SEGMENT;
 use crate::store::{test_snapshot_map, DataSnapshot, SnapshotStore};
 
 #[test]
+fn semver_flag_and_segment_rules_survive_snapshot_updates() {
+    let conditions = vec![
+        Condition {
+            property: "appVersion".into(),
+            op: "SemVerBiggerEqualThan".into(),
+            value: "4".into(),
+        },
+        Condition {
+            property: "appVersion".into(),
+            op: "SemVerLessThan".into(),
+            value: "5".into(),
+        },
+    ];
+    let mut direct = basic_flag("direct");
+    direct.fallthrough.variations = vec![rollout("false")];
+    direct.rules = vec![TargetRule {
+        name: "version range".into(),
+        conditions: conditions.clone(),
+        variations: vec![rollout("true")],
+        ..TargetRule::default()
+    }];
+    let mut indirect = direct.clone();
+    indirect.key = "segment".into();
+    indirect.rules[0].conditions = vec![Condition {
+        property: IS_IN_SEGMENT.into(),
+        op: "IsOneOf".into(),
+        value: r#"["versions"]"#.into(),
+    }];
+    let mut segment = Segment {
+        id: "versions".into(),
+        updated_at: 1,
+        rules: vec![crate::model::MatchRule { conditions }],
+        ..Segment::default()
+    };
+    let store = SnapshotStore::new();
+    store.populate(&DataSet {
+        feature_flags: vec![direct.clone(), indirect],
+        segments: vec![segment.clone()],
+        ..DataSet::default()
+    });
+    let original = store.load();
+    for (version, expected) in [
+        (Some("3.9.9"), false),
+        (Some("4"), true),
+        (Some("4.2-beta.1"), true),
+        (Some("4.2+build.2"), true),
+        (Some("5"), false),
+        (Some("v4"), false),
+        (None, false),
+    ] {
+        let user = version.map_or_else(
+            || FbUser::builder("u").build(),
+            |version| FbUser::builder("u").custom("appVersion", version).build(),
+        );
+        for key in ["direct", "segment"] {
+            let result = Evaluator::evaluate(&original, key, &user).unwrap();
+            assert_eq!(
+                result.variation.value,
+                expected.to_string(),
+                "{key} {version:?}"
+            );
+            assert_eq!(
+                result.reason,
+                if expected {
+                    EvalReason::RuleMatch {
+                        name: "version range",
+                        split: false,
+                    }
+                } else {
+                    EvalReason::Fallthrough { split: false }
+                }
+            );
+        }
+    }
+    // Invalid replacements must invalidate prepared rules without changing old snapshots.
+    direct.updated_at = 2;
+    direct.rules[0].conditions[0].value = "bad".into();
+    segment.updated_at = 2;
+    segment.rules[0].conditions[0].value = "bad".into();
+    store.patch(&DataSet {
+        feature_flags: vec![direct],
+        segments: vec![segment],
+        ..DataSet::default()
+    });
+    let updated = store.load();
+    let user = FbUser::builder("u").custom("appVersion", "4.2").build();
+    for key in ["direct", "segment"] {
+        assert_eq!(
+            Evaluator::evaluate(&original, key, &user)
+                .unwrap()
+                .variation
+                .value,
+            "true"
+        );
+        assert_eq!(
+            Evaluator::evaluate(&updated, key, &user)
+                .unwrap()
+                .variation
+                .value,
+            "false"
+        );
+    }
+}
+
+#[test]
 fn missing_archived_invalid_context_and_malformed_flags_return_typed_errors() {
     let user = FbUser::builder("u1").build();
     let mut archived = basic_flag("archived");

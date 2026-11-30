@@ -2,6 +2,7 @@ mod dispatch;
 mod evaluator;
 mod operators;
 mod segments;
+pub(crate) mod semantic_version;
 
 #[cfg(test)]
 pub(crate) mod test_support;

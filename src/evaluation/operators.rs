@@ -1,5 +1,6 @@
 use regex::Regex;
 
+use super::semantic_version::SemanticVersion;
 use crate::model::{Condition, FbUser};
 use crate::prepared::PreparedCondition;
 
@@ -19,6 +20,14 @@ fn operator_matches_prepared(
     prepared: Option<&PreparedCondition>,
 ) -> bool {
     match operator {
+        "SemVerIsOneOf"
+        | "SemVerNotOneOf"
+        | "SemVerLessThan"
+        | "SemVerLessEqualThan"
+        | "SemVerBiggerThan"
+        | "SemVerBiggerEqualThan" => {
+            semantic_version_matches(user_value, operator, rule_value, prepared)
+        }
         "LessThan" => {
             numeric_compare_prepared(user_value, rule_value, prepared, |left, right| left < right)
         }
@@ -47,6 +56,60 @@ fn operator_matches_prepared(
         "NotOneOf" => string_set_matches(user_value, rule_value, prepared, true),
         "IsTrue" => user_value.eq_ignore_ascii_case("true"),
         "IsFalse" => user_value.eq_ignore_ascii_case("false"),
+        _ => false,
+    }
+}
+
+/// Checks whether the user's version matches a `SemVer` rule condition.
+///
+/// The rule value is a JSON array of version strings for membership operators,
+/// or a single version for comparisons. Invalid versions and invalid or empty lists
+/// never match, including negative membership. Prepared rules use the same semantics.
+fn semantic_version_matches(
+    user_value: &str,
+    operator: &str,
+    rule_value: &str,
+    prepared: Option<&PreparedCondition>,
+) -> bool {
+    let Some(user) = SemanticVersion::parse(user_value) else {
+        return false;
+    };
+    if matches!(operator, "SemVerIsOneOf" | "SemVerNotOneOf") {
+        // Invalid or empty lists never match, even for SemVerNotOneOf.
+        let parsed;
+        let versions = if let Some(PreparedCondition::SemanticVersions(versions)) = prepared {
+            versions.as_ref()
+        } else {
+            parsed = SemanticVersion::parse_list(rule_value);
+            parsed.as_ref()
+        };
+        let Some(versions) = versions else {
+            return false;
+        };
+        // Compare versions rather than raw strings: "4", "4.0.0", and "4.0.0+build.1"
+        // are equal because missing components default to zero and build metadata is ignored.
+        let matched = versions.iter().any(|version| user.compare(version).is_eq());
+        return matched != (operator == "SemVerNotOneOf");
+    }
+    // <, <=, >, and >= compare against a single version.
+    let parsed;
+    let rule = if let Some(PreparedCondition::SemanticVersion(version)) = prepared {
+        version.as_ref()
+    } else {
+        parsed = SemanticVersion::parse(rule_value);
+        parsed.as_ref()
+    };
+    let Some(rule) = rule else {
+        return false;
+    };
+    // compare handles numeric components and pre-release identifiers. Map the ordering
+    // of the user's version relative to the rule's version to the requested operator.
+    let comparison = user.compare(rule);
+    match operator {
+        "SemVerLessThan" => comparison.is_lt(),
+        "SemVerLessEqualThan" => comparison.is_le(),
+        "SemVerBiggerThan" => comparison.is_gt(),
+        "SemVerBiggerEqualThan" => comparison.is_ge(),
         _ => false,
     }
 }
@@ -125,6 +188,78 @@ fn string_list(value: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::operator_matches_prepared;
+    use crate::{model::Condition, prepared::PreparedCondition};
+
+    fn assert_semver(user: &str, op: &str, rule: &str, expected: bool) {
+        let prepared = PreparedCondition::new(&Condition {
+            property: "appVersion".to_owned(),
+            op: op.to_owned(),
+            value: rule.to_owned(),
+        });
+        for preparation in [None, Some(&prepared)] {
+            assert_eq!(
+                operator_matches_prepared(user, op, rule, preparation),
+                expected,
+                "{user:?} {op} {rule:?}, prepared={preparation:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn semver_operators_match_with_and_without_preparation() {
+        for (user, comparison) in [
+            ("1", -1),
+            ("2", 0),
+            ("2+build.1", 0),
+            ("3", 1),
+            ("2-beta.1", -1),
+        ] {
+            for (op, expected) in [
+                ("SemVerLessThan", comparison < 0),
+                ("SemVerLessEqualThan", comparison <= 0),
+                ("SemVerBiggerThan", comparison > 0),
+                ("SemVerBiggerEqualThan", comparison >= 0),
+            ] {
+                assert_semver(user, op, "2.0", expected);
+            }
+            assert_semver(user, "SemVerIsOneOf", r#"["2.0","4"]"#, comparison == 0);
+            assert_semver(user, "SemVerNotOneOf", r#"["2.0","4"]"#, comparison != 0);
+        }
+    }
+
+    #[test]
+    fn semver_invalid_inputs_never_match_even_when_negated() {
+        for invalid in ["", "invalid", "01.2.3", "１.2.3", "4\n"] {
+            for op in [
+                "SemVerLessThan",
+                "SemVerLessEqualThan",
+                "SemVerBiggerThan",
+                "SemVerBiggerEqualThan",
+            ] {
+                assert_semver(invalid, op, "4", false);
+                assert_semver("4", op, invalid, false);
+            }
+            for op in ["SemVerIsOneOf", "SemVerNotOneOf"] {
+                assert_semver(invalid, op, r#"["4"]"#, false);
+            }
+        }
+        for invalid in [
+            "[]",
+            "null",
+            "[1]",
+            "[null]",
+            r#"["1.2","bad"]"#,
+            r#"["4","bad"]"#,
+            r#"["bad","4"]"#,
+            "bad",
+            "{}",
+            r#""4""#,
+        ] {
+            for op in ["SemVerIsOneOf", "SemVerNotOneOf"] {
+                assert_semver("4", op, invalid, false);
+            }
+        }
+    }
 
     fn operator_matches(user_value: &str, operator: &str, rule_value: &str) -> bool {
         operator_matches_prepared(user_value, operator, rule_value, None)
