@@ -1,5 +1,19 @@
 use super::{Fallthrough, FeatureFlag, Segment};
 
+#[test]
+fn condition_operator_accepts_missing_null_and_strings_but_rejects_other_types() {
+    for (json, expected) in [
+        ("{}", ""),
+        (r#"{"op":null}"#, ""),
+        (r#"{"op":""}"#, ""),
+        (r#"{"op":"Equal"}"#, "Equal"),
+    ] {
+        let condition: super::Condition = serde_json::from_str(json).unwrap();
+        assert_eq!(condition.op, expected);
+    }
+    assert!(serde_json::from_str::<super::Condition>(r#"{"op":42}"#).is_err());
+}
+
 // Keep programmatic construction consistent with legacy wire data that omits this field.
 impl Default for FeatureFlag {
     fn default() -> Self {

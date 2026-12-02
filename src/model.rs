@@ -213,7 +213,8 @@ pub(crate) struct RolloutVariation {
 pub(crate) struct Condition {
     #[serde(default)]
     pub(crate) property: String,
-    #[serde(default)]
+    // Segment conditions use the property as their discriminator and may send a null operator.
+    #[serde(default, deserialize_with = "deserialize_condition_operator")]
     pub(crate) op: String,
     #[serde(default)]
     pub(crate) value: String,
@@ -241,6 +242,13 @@ pub(crate) struct Segment {
 pub(crate) struct MatchRule {
     #[serde(default)]
     pub(crate) conditions: Vec<Condition>,
+}
+
+fn deserialize_condition_operator<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 fn deserialize_version<'de, D>(deserializer: D) -> Result<i64, D::Error>
