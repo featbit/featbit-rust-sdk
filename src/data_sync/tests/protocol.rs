@@ -172,3 +172,33 @@ fn an_empty_full_message_initializes_an_empty_store() {
     assert!(status.initialized());
     assert_eq!(status.status(), SyncStatus::Ready);
 }
+
+#[test]
+fn null_segment_operator_does_not_block_synchronization() {
+    let store = SnapshotStore::new();
+    let status = StatusTracker::new(SyncStatus::Starting, false);
+    for (event_type, version, expected) in [
+        ("full", 1, ApplyResult::Full),
+        ("patch", 2, ApplyResult::Patch),
+    ] {
+        let payload = serde_json::json!({
+            "messageType": "data-sync",
+            "data": {
+                "eventType": event_type,
+                "featureFlags": [{
+                    "key": "flag", "updatedAt": version,
+                    "rules": [{"conditions": [{
+                        "property": "User is in segment", "op": null, "value": "[\"s\"]"
+                    }]}]
+                }]
+            }
+        });
+        assert_eq!(
+            apply_message(&store, &status, &serde_json::to_vec(&payload).unwrap()),
+            expected
+        );
+        assert!(status.initialized());
+        assert_eq!(status.status(), SyncStatus::Ready);
+        assert_eq!(store.version(), version);
+    }
+}
